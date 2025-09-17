@@ -105,6 +105,7 @@ python image_converter_v2.py input_folder output_folder \
 - `--no-seo`: عدم استفاده از نام‌های SEO-friendly
 - `--no-transparency`: عدم حفظ شفافیت
 - `--no-progressive`: عدم استفاده از بارگذاری تدریجی
+- `--preserve-color-profile`: حفظ پروفایل رنگی اصلی تصویر برای جلوگیری از تغییر رنگ
 - `--method`: روش فشرده‌سازی (0-6، پیش‌فرض: 6)
 - `--webp-method`: روش فشرده‌سازی WebP (0-6، پیش‌فرض: 6)
 

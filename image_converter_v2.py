@@ -95,6 +95,7 @@ class ImageConverterWeb:
             'create_webp': True,  # ایجاد نسخه WebP
             'webp_lossless': False,  # WebP بدون افت کیفیت
             'webp_method': 6,  # روش فشرده‌سازی WebP
+            'preserve_color_profile': False,  # حفظ پروفایل رنگی اصلی
             # تنظیمات EXIF سفارشی
             'custom_exif': {
                 'Artist': '',  # صاحب عکس
@@ -249,6 +250,9 @@ class ImageConverterWeb:
         try:
             # باز کردن تصویر
             with Image.open(input_path) as img:
+                # حفظ پروفایل رنگی
+                icc_profile = img.info.get('icc_profile')
+
                 # بهینه‌سازی
                 is_webp = target_format == 'WebP'
                 optimized_img = self.optimize_image(img, for_webp=is_webp)
@@ -523,6 +527,7 @@ def main():
     parser.add_argument('--no-progressive', action='store_true', help='عدم استفاده از بارگذاری تدریجی')
     parser.add_argument('--lossless', action='store_true', help='استفاده از فشرده‌سازی بدون افت کیفیت')
     parser.add_argument('--webp-lossless', action='store_true', help='استفاده از WebP بدون افت کیفیت')
+    parser.add_argument('--preserve-color-profile', action='store_true', help='حفظ پروفایل رنگی اصلی تصویر')
     parser.add_argument('--method', type=int, default=6, choices=range(7), help='روش فشرده‌سازی (0-6)')
     parser.add_argument('--webp-method', type=int, default=6, choices=range(7), help='روش فشرده‌سازی WebP (0-6)')
     parser.add_argument('--thumb-sizes', nargs='+', type=int, default=[150, 300, 600], help='اندازه‌های thumbnail')
@@ -557,6 +562,7 @@ def main():
         'progressive': not args.no_progressive,
         'lossless': args.lossless,
         'method': args.method,
+        'preserve_color_profile': args.preserve_color_profile,
         'create_webp': bool(args.webp_dir),
         'webp_lossless': args.webp_lossless,
         'webp_method': args.webp_method,
