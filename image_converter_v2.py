@@ -95,6 +95,7 @@ class ImageConverterWeb:
             'create_webp': True,  # ایجاد نسخه WebP
             'webp_lossless': False,  # WebP بدون افت کیفیت
             'webp_method': 6,  # روش فشرده‌سازی WebP
+            'keep_color_profile': False,  # حفظ پروفایل رنگی
             # تنظیمات EXIF سفارشی
             'custom_exif': {
                 'Artist': '',  # صاحب عکس
@@ -173,10 +174,18 @@ class ImageConverterWeb:
         # تبدیل به RGB اگر RGBA است (برای فرمت‌هایی که شفافیت ندارند)
         if image.mode in ('RGBA', 'LA'):
             if (self.output_format == 'JPEG' and not for_webp) or (not self.config['preserve_transparency'] and not for_webp):
+                # هنگام تبدیل RGBA به RGB، ممکن است پروفایل رنگ از بین برود.
+                # برای جلوگیری از این مشکل، اطلاعات تصویر اصلی را ذخیره و بازیابی می‌کنیم.
+                original_info = image.info
+
                 # ایجاد پس‌زمینه سفید
                 background = Image.new('RGB', image.size, (255, 255, 255))
                 background.paste(image, mask=image.split()[-1] if image.mode == 'RGBA' else None)
                 image = background
+
+                # اگر گزینه حفظ پروفایل رنگی فعال باشد، اطلاعات را بازیابی کن
+                if self.config.get('keep_color_profile'):
+                    image.info = original_info
         
         # تغییر اندازه
         image = self.resize_image(image)
@@ -255,7 +264,11 @@ class ImageConverterWeb:
                 
                 # حذف اطلاعات EXIF موجود
                 if self.config['remove_exif']:
+                    # اگر پروفایل رنگی باید حفظ شود، آن را جداگانه نگه می‌داریم
+                    icc_profile = optimized_img.info.get('icc_profile')
                     optimized_img.info = {}
+                    if self.config.get('keep_color_profile') and icc_profile:
+                        optimized_img.info['icc_profile'] = icc_profile
                 
                 # اضافه کردن EXIF سفارشی
                 if not self.config['remove_exif'] or any(self.config['custom_exif'].values()):
@@ -525,6 +538,7 @@ def main():
     parser.add_argument('--webp-lossless', action='store_true', help='استفاده از WebP بدون افت کیفیت')
     parser.add_argument('--method', type=int, default=6, choices=range(7), help='روش فشرده‌سازی (0-6)')
     parser.add_argument('--webp-method', type=int, default=6, choices=range(7), help='روش فشرده‌سازی WebP (0-6)')
+    parser.add_argument('--keep-color-profile', action='store_true', help='حفظ پروفایل رنگی اصلی تصویر برای جلوگیری از تغییر رنگ')
     parser.add_argument('--thumb-sizes', nargs='+', type=int, default=[150, 300, 600], help='اندازه‌های thumbnail')
     
     args = parser.parse_args()
@@ -560,6 +574,7 @@ def main():
         'create_webp': bool(args.webp_dir),
         'webp_lossless': args.webp_lossless,
         'webp_method': args.webp_method,
+        'keep_color_profile': args.keep_color_profile,
         'custom_exif': {
             'Artist': args.artist or '',
             'Copyright': args.copyright or '',
