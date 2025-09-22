@@ -167,16 +167,27 @@ class ImageConverterWeb:
         try:
             # باز کردن تصویر
             with Image.open(input_path) as img:
+                original_info = getattr(img, 'info', {}) or {}
+                icc_profile = original_info.get('icc_profile')
+                exif_data = original_info.get('exif') if not self.config['remove_exif'] else None
+
                 # بهینه‌سازی
                 optimized_img = self.optimize_image(img)
-                
-                # حذف اطلاعات EXIF
-                if self.config['remove_exif']:
-                    optimized_img.info = {}
-                
+
+                # حفظ پروفایل رنگ برای جلوگیری از تغییر رنگ
+                if icc_profile:
+                    optimized_img.info['icc_profile'] = icc_profile
+
                 # تنظیمات ذخیره بر اساس فرمت
                 save_params = self.get_save_params()
-                
+
+                if icc_profile:
+                    save_params['icc_profile'] = icc_profile
+
+                if exif_data:
+                    optimized_img.info['exif'] = exif_data
+                    save_params['exif'] = exif_data
+
                 # ذخیره تصویر
                 optimized_img.save(output_path, self.output_format, **save_params)
                 
@@ -218,19 +229,24 @@ class ImageConverterWeb:
         """ایجاد thumbnail با اندازه مشخص"""
         try:
             with Image.open(image_path) as img:
+                icc_profile = getattr(img, 'info', {}).get('icc_profile')
                 # محاسبه اندازه جدید با حفظ نسبت
                 img.thumbnail((size, size), Image.Resampling.LANCZOS)
-                
+
                 # نام فایل thumbnail
                 stem = image_path.stem
                 ext = self.get_output_extension()
                 thumb_name = f"{stem}_thumb_{size}x{size}{ext}"
                 thumb_path = output_dir / thumb_name
-                
+
                 # ذخیره thumbnail
                 save_params = self.get_save_params()
                 save_params['quality'] = min(self.config['quality'], 80)  # کیفیت کمتر برای thumbnail
-                
+
+                if icc_profile:
+                    img.info['icc_profile'] = icc_profile
+                    save_params['icc_profile'] = icc_profile
+
                 img.save(thumb_path, self.output_format, **save_params)
                 
         except Exception as e:
