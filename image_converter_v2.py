@@ -183,15 +183,20 @@ class ImageConverterWeb:
         
         return image
     
-    def add_custom_exif(self, image: Image.Image) -> Image.Image:
-        """اضافه کردن EXIF سفارشی"""
-        if not any(self.config['custom_exif'].values()):
-            return image
-        
+    def add_custom_exif(self, image: Image.Image, base_exif: bytes = None) -> bytes:
+        """ساخت داده‌های EXIF با اطلاعات سفارشی"""
+        if base_exif is None and not any(self.config['custom_exif'].values()):
+            return None
+
         try:
             # دریافت EXIF موجود یا ایجاد جدید
             exif_dict = image.getexif()
-            
+            if base_exif:
+                try:
+                    exif_dict.load(base_exif)
+                except Exception:
+                    pass
+
             # نقشه‌برداری فیلدهای EXIF
             exif_mapping = {
                 'Artist': 315,  # 0x013B
@@ -204,7 +209,7 @@ class ImageConverterWeb:
                 'XPKeywords': 40094,  # 0x9C9E
                 'XPSubject': 40095,  # 0x9C9F
             }
-            
+
             # اضافه کردن اطلاعات سفارشی
             for key, value in self.config['custom_exif'].items():
                 if value and key in exif_mapping:
@@ -213,24 +218,23 @@ class ImageConverterWeb:
                         exif_dict[exif_mapping[key]] = value.encode('utf-16le') + b'\x00\x00'
                     else:
                         exif_dict[exif_mapping[key]] = value
-            
+
             # اضافه کردن تاریخ تبدیل
             exif_dict[306] = datetime.now().strftime('%Y:%m:%d %H:%M:%S')  # DateTime
-            
+
             # اضافه کردن آدرس وب‌سایت در بخش کامنت اگر مشخص شده
             if self.config['custom_exif'].get('Website'):
                 comment = f"Website: {self.config['custom_exif']['Website']}"
                 if self.config['custom_exif'].get('XPComment'):
                     comment = f"{self.config['custom_exif']['XPComment']} | {comment}"
                 exif_dict[40092] = comment.encode('utf-16le') + b'\x00\x00'
-            
-            # اعمال EXIF به تصویر
-            image.info['exif'] = exif_dict
-            
+
+            return exif_dict.tobytes()
+
         except Exception as e:
             print(f"خطا در اضافه کردن EXIF: {str(e)}")
-        
-        return image
+
+        return base_exif
     
     def get_output_extension(self, format_name: str = None) -> str:
         """تعیین پسوند فایل خروجی"""
@@ -249,21 +253,36 @@ class ImageConverterWeb:
         try:
             # باز کردن تصویر
             with Image.open(input_path) as img:
+                original_info = getattr(img, 'info', {}) or {}
+                icc_profile = original_info.get('icc_profile')
+                base_exif = None if self.config['remove_exif'] else original_info.get('exif')
+                has_custom_exif = any(self.config['custom_exif'].values())
+
                 # بهینه‌سازی
                 is_webp = target_format == 'WebP'
                 optimized_img = self.optimize_image(img, for_webp=is_webp)
-                
-                # حذف اطلاعات EXIF موجود
-                if self.config['remove_exif']:
-                    optimized_img.info = {}
-                
-                # اضافه کردن EXIF سفارشی
-                if not self.config['remove_exif'] or any(self.config['custom_exif'].values()):
-                    optimized_img = self.add_custom_exif(optimized_img)
-                
+
+                # حفظ پروفایل رنگ اصلی برای جلوگیری از تغییر رنگ
+                if icc_profile:
+                    optimized_img.info['icc_profile'] = icc_profile
+
                 # تنظیمات ذخیره بر اساس فرمت
                 save_params = self.get_save_params(target_format)
-                
+
+                if icc_profile:
+                    save_params['icc_profile'] = icc_profile
+
+                # آماده‌سازی داده‌های EXIF
+                exif_bytes = None
+                if not self.config['remove_exif']:
+                    exif_bytes = base_exif
+
+                if has_custom_exif:
+                    exif_bytes = self.add_custom_exif(img, exif_bytes if not self.config['remove_exif'] else None)
+
+                if exif_bytes:
+                    save_params['exif'] = exif_bytes
+
                 # ذخیره تصویر
                 optimized_img.save(output_path, target_format, **save_params)
                 
@@ -309,9 +328,10 @@ class ImageConverterWeb:
         
         try:
             with Image.open(image_path) as img:
+                icc_profile = getattr(img, 'info', {}).get('icc_profile')
                 # محاسبه اندازه جدید با حفظ نسبت
                 img.thumbnail((size, size), Image.Resampling.LANCZOS)
-                
+
                 # نام فایل thumbnail
                 stem = image_path.stem
                 ext = self.get_output_extension(target_format)
@@ -324,7 +344,11 @@ class ImageConverterWeb:
                     save_params['quality'] = min(self.config['webp_quality'], 80)
                 else:
                     save_params['quality'] = min(self.config['quality'], 80)
-                
+
+                if icc_profile:
+                    img.info['icc_profile'] = icc_profile
+                    save_params['icc_profile'] = icc_profile
+
                 img.save(thumb_path, target_format, **save_params)
                 
         except Exception as e:
